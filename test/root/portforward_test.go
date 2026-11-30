@@ -163,37 +163,24 @@ func TestPortForwardStreamMode(t *testing.T) {
 	if !strings.Contains(string(buf), want) {
 		t.Fatalf("could not find %q in output: %s", want, string(buf))
 	}
-}
 
-// TestPortForwardStreamModeZeroPort verifies that stream mode rejects port 0
-// as invalid instead of forwarding it to the sandbox.
-func TestPortForwardStreamModeZeroPort(t *testing.T) {
-	ctx := t.Context()
-	server := dockerutil.MakeContainer(ctx, t)
-	defer server.CleanUp(ctx)
-
-	// The container is loaded before ports are parsed, so it must exist, but
-	// nothing needs to listen in it.
-	if err := server.Spawn(ctx, dockerutil.RunOpts{Image: "basic/alpine"}, "sleep", "infinity"); err != nil {
-		t.Fatalf("failed to create server: %v", err)
-	}
-
-	// Port validation fails before this socket is opened.
-	uds := path.Join(t.TempDir(), "never-opened.sock")
-	pf, err := newPortForwardStreamProcess(ctx, server, uds, 0)
+	// Stream mode must reject port 0 before it opens the UDS or forwards to
+	// the sandbox. Port validation happens before the socket is opened, so
+	// this path does not need to exist.
+	zeroSockAddr := path.Join(sockAddrDir, "zero-port.sock")
+	pfZero, err := newPortForwardStreamProcess(ctx, server, zeroSockAddr, 0)
 	if err != nil {
 		t.Fatalf("failed to create port forward process: %v", err)
 	}
-
-	if err := pf.Wait(); err == nil {
-		t.Fatalf("port-forward to port 0 succeeded, want failure; out: %s", pf.Output())
+	if err := pfZero.Wait(); err == nil {
+		t.Fatalf("port-forward to port 0 succeeded, want failure; out: %s", pfZero.Output())
 	}
-	out := pf.Output()
-	if !strings.Contains(out, "invalid port 0") {
-		t.Fatalf("port-forward output does not report an invalid port; out: %s", out)
+	zeroOut := pfZero.Output()
+	if !strings.Contains(zeroOut, "invalid port 0") {
+		t.Fatalf("port-forward output does not report an invalid port; out: %s", zeroOut)
 	}
-	if strings.Contains(out, "connection refused") {
-		t.Fatalf("port 0 was forwarded to the sandbox; out: %s", out)
+	if strings.Contains(zeroOut, "connection refused") {
+		t.Fatalf("port 0 was forwarded to the sandbox; out: %s", zeroOut)
 	}
 }
 
