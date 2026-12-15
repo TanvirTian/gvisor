@@ -17,6 +17,7 @@ package cmd
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,21 +35,23 @@ func TestValidateBlkioWeight(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		weight  int
+		changed bool
 		want    *uint16
 		wantErr bool
 	}{
-		{name: "zero means unset", weight: 0, want: nil},
-		{name: "minimum", weight: 10, want: u16Ptr(10)},
-		{name: "middle", weight: 500, want: u16Ptr(500)},
-		{name: "maximum", weight: 1000, want: u16Ptr(1000)},
-		{name: "below range", weight: 1, wantErr: true},
-		{name: "just below range", weight: 9, wantErr: true},
-		{name: "just above range", weight: 1001, wantErr: true},
-		{name: "above uint16 range wraps without validation", weight: 65546, wantErr: true},
-		{name: "negative", weight: -1, wantErr: true},
+		{name: "omitted means unset", weight: 0, changed: false, want: nil},
+		{name: "explicit zero rejected", weight: 0, changed: true, wantErr: true},
+		{name: "minimum", weight: 10, changed: true, want: u16Ptr(10)},
+		{name: "middle", weight: 500, changed: true, want: u16Ptr(500)},
+		{name: "maximum", weight: 1000, changed: true, want: u16Ptr(1000)},
+		{name: "below range", weight: 1, changed: true, wantErr: true},
+		{name: "just below range", weight: 9, changed: true, wantErr: true},
+		{name: "just above range", weight: 1001, changed: true, wantErr: true},
+		{name: "above uint16 range wraps without validation", weight: 65546, changed: true, wantErr: true},
+		{name: "negative", weight: -1, changed: true, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := validateBlkioWeight(tc.weight)
+			got, err := validateBlkioWeight(tc.weight, tc.changed)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("validateBlkioWeight(%d) = %v, nil; want error", tc.weight, got)
@@ -81,23 +84,28 @@ func TestUpdatePreservesBlkioWeight(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		weight  int
+		changed bool
 		want    uint16
 		wantErr bool
 	}{
-		{name: "omitted flag preserves existing weight", weight: 0, want: 321},
-		{name: "explicit weight replaces existing weight", weight: 500, want: 500},
-		{name: "invalid weight is rejected", weight: 5, want: 321, wantErr: true},
+		{name: "omitted flag preserves existing weight", weight: 0, changed: false, want: 321},
+		{name: "explicit zero rejected", weight: 0, changed: true, wantErr: true},
+		{name: "explicit weight replaces existing weight", weight: 500, changed: true, want: 500},
+		{name: "invalid weight is rejected", weight: 5, changed: true, want: 321, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rootDir := t.TempDir()
 			const sbID = "sandbox"
 			const cID = "container"
+
 			spec := &specs.Spec{
-				Linux: &specs.Linux{Resources: &specs.LinuxResources{
-					BlockIO: &specs.LinuxBlockIO{Weight: u16Ptr(321)},
-					CPU:     &specs.LinuxCPU{},
-					Memory:  &specs.LinuxMemory{},
-				}},
+				Linux: &specs.Linux{
+					Resources: &specs.LinuxResources{
+						BlockIO: &specs.LinuxBlockIO{Weight: u16Ptr(321)},
+						CPU:     &specs.LinuxCPU{},
+						Memory:  &specs.LinuxMemory{},
+					},
+				},
 			}
 			c := &container.Container{
 				ID:      cID,
@@ -118,10 +126,18 @@ func TestUpdatePreservesBlkioWeight(t *testing.T) {
 			if err != nil {
 				t.Fatalf("load: %v", err)
 			}
-			u := &Update{blkioWeight: tc.weight}
+			u := &Update{}
 			u.cachedContainer = loaded
 			fs := flag.NewFlagSet("test", flag.ContinueOnError)
-			fs.Parse([]string{cID})
+			u.SetFlags(fs)
+			args := []string{}
+			if tc.changed {
+				args = append(args, fmt.Sprintf("--blkio-weight=%d", tc.weight))
+			}
+			args = append(args, cID)
+			if err := fs.Parse(args); err != nil {
+				t.Fatalf("parse: %v", err)
+			}
 			status := u.Execute(context.Background(), fs, &config.Config{RootDir: rootDir})
 			if tc.wantErr {
 				if status == subcommands.ExitSuccess {

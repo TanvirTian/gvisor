@@ -144,10 +144,11 @@ func (u *Update) FetchSpec(conf *config.Config, f *flag.FlagSet) (string, *specs
 }
 
 // validateBlkioWeight converts a --blkio-weight value to the OCI weight.
-// A value of 0 means unset and returns nil. Any other value must be in the
-// range [10, 1000] accepted by cgroup blkio.weight.
-func validateBlkioWeight(weight int) (*uint16, error) {
-	if weight == 0 {
+// If the flag was not changed, it returns nil so Execute preserves the
+// existing weight. If the flag was changed, the value must be in the range
+// [10, 1000] accepted by cgroup blkio.weight.
+func validateBlkioWeight(weight int, changed bool) (*uint16, error) {
+	if !changed {
 		return nil, nil
 	}
 	if weight < 10 || weight > 1000 {
@@ -200,7 +201,13 @@ func (u *Update) Execute(_ context.Context, f *flag.FlagSet, args ...any) subcom
 			return util.Errorf("Intel RDT support is not yet implemented")
 		}
 
-		weight, err := validateBlkioWeight(u.blkioWeight)
+		changed := false
+		f.Visit(func(fl *flag.Flag) {
+			if fl.Name == "blkio-weight" {
+				changed = true
+			}
+		})
+		weight, err := validateBlkioWeight(u.blkioWeight, changed)
 		if err != nil {
 			return util.Errorf("%v", err)
 		}
