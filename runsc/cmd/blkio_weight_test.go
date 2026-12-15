@@ -35,23 +35,21 @@ func TestValidateBlkioWeight(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		weight  int
-		changed bool
 		want    *uint16
 		wantErr bool
 	}{
-		{name: "omitted means unset", weight: 0, changed: false, want: nil},
-		{name: "explicit zero rejected", weight: 0, changed: true, wantErr: true},
-		{name: "minimum", weight: 10, changed: true, want: u16Ptr(10)},
-		{name: "middle", weight: 500, changed: true, want: u16Ptr(500)},
-		{name: "maximum", weight: 1000, changed: true, want: u16Ptr(1000)},
-		{name: "below range", weight: 1, changed: true, wantErr: true},
-		{name: "just below range", weight: 9, changed: true, wantErr: true},
-		{name: "just above range", weight: 1001, changed: true, wantErr: true},
-		{name: "above uint16 range wraps without validation", weight: 65546, changed: true, wantErr: true},
-		{name: "negative", weight: -1, changed: true, wantErr: true},
+		{name: "zero means unset", weight: 0, want: nil},
+		{name: "minimum", weight: 10, want: u16Ptr(10)},
+		{name: "middle", weight: 500, want: u16Ptr(500)},
+		{name: "maximum", weight: 1000, want: u16Ptr(1000)},
+		{name: "below range", weight: 1, wantErr: true},
+		{name: "just below range", weight: 9, wantErr: true},
+		{name: "just above range", weight: 1001, wantErr: true},
+		{name: "above uint16 range wraps without validation", weight: 65546, wantErr: true},
+		{name: "negative", weight: -1, wantErr: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := validateBlkioWeight(tc.weight, tc.changed)
+			got, err := validateBlkioWeight(tc.weight)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("validateBlkioWeight(%d) = %v, nil; want error", tc.weight, got)
@@ -79,7 +77,8 @@ func TestValidateBlkioWeight(t *testing.T) {
 
 // TestUpdatePreservesBlkioWeight exercises Update.Execute end-to-end (via a
 // cached subcontainer) and verifies that the saved spec weight is preserved
-// when --blkio-weight is omitted, and replaced when it is set.
+// when --blkio-weight is omitted or set to zero, and replaced when it is set
+// to a valid value.
 func TestUpdatePreservesBlkioWeight(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
@@ -89,7 +88,7 @@ func TestUpdatePreservesBlkioWeight(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "omitted flag preserves existing weight", weight: 0, changed: false, want: 321},
-		{name: "explicit zero rejected", weight: 0, changed: true, wantErr: true},
+		{name: "explicit zero preserves existing weight", weight: 0, changed: true, want: 321},
 		{name: "explicit weight replaces existing weight", weight: 500, changed: true, want: 500},
 		{name: "invalid weight is rejected", weight: 5, changed: true, want: 321, wantErr: true},
 	} {
